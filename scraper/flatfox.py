@@ -104,7 +104,7 @@ def to_doc(x, today):
         "stato": "Da aprire", "fascia": fascia, "motivo": None,
         "prossimo": "Aprire l'annuncio e leggere coinquilini, durata e condizioni",
         "note": " ".join(note) or None,
-        "fonte": "Flatfox", "link": "https://flatfox.ch" + x["url"].replace("/en/", "/de/"),
+        "fonte": "Flatfox", "link": f"https://flatfox.ch/{x['pk']}/",  # link corto: Flatfox reindirizza alla pagina giusta (/de/flat/... dà 404)
         "mappaLink": None, "idAnnuncio": pid,
         "scoperto": today.isoformat(), "importato": today.isoformat(), "agente": "github",
     }
