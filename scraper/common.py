@@ -33,6 +33,16 @@ def sb(path, method="GET", body=None, prefer=None, params=None):
     return http_json(url, method, body, h)
 
 
+def sb_all(path, params):
+    """Legge tutte le righe: Supabase ne restituisce al massimo 1000 per richiesta."""
+    out, page = [], 1000
+    while True:
+        rows = sb(path, params={**params, "order": "id", "limit": str(page), "offset": str(len(out))}) or []
+        out += rows
+        if len(rows) < page:
+            return out
+
+
 def now_iso():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 

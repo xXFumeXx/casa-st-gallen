@@ -6,7 +6,7 @@ non salva nomi o testi personali degli inserzionisti: solo i dati strutturati.
 import re
 from datetime import date
 
-from common import http_json, sb, log_check
+from common import http_json, sb, sb_all, log_check
 
 API = "https://flatfox.ch/api/v1"
 # Città di St. Gallen divisa in 3x3 riquadri (l'API restituisce al massimo 400 punti per richiesta).
@@ -51,6 +51,11 @@ def rooms(x):
         return float(x["number_of_rooms"]) if x.get("number_of_rooms") else None
     except ValueError:
         return None
+
+
+def pubblicato(x):
+    """Giorno di pubblicazione su Flatfox (YYYY-MM-DD)."""
+    return (x.get("published") or x.get("created") or "")[:10] or None
 
 
 def to_doc(x, today):
@@ -106,13 +111,13 @@ def to_doc(x, today):
         "note": " ".join(note) or None,
         "fonte": "Flatfox", "link": f"https://flatfox.ch/{x['pk']}/",  # link corto: Flatfox reindirizza alla pagina giusta (/de/flat/... dà 404)
         "mappaLink": None, "idAnnuncio": pid,
-        "scoperto": today.isoformat(), "importato": today.isoformat(), "agente": "github",
+        "pubblicato": pubblicato(x), "scoperto": today.isoformat(), "importato": today.isoformat(), "agente": "github",
     }
 
 
 def main():
     today = date.today()
-    existing = {r["id"]: r["d"] for r in (sb("annunci", params={"select": "id,d", "id": "like.flatfox:*", "limit": "5000"}) or [])}
+    existing = {r["id"]: r["d"] for r in sb_all("annunci", {"select": "id,d", "id": "like.flatfox:*"})}
     pin = pins()
     new_pks = [pk for pk in pin if f"flatfox:{pk}" not in existing]
     rows = []
@@ -124,6 +129,14 @@ def main():
     for k in range(0, len(rows), 100):
         inserted += sb("annunci", "POST", rows[k:k+100],
                        prefer="resolution=ignore-duplicates,return=representation", params={"on_conflict": "id"}) or []
+
+    # Annunci salvati prima che esistesse il campo "pubblicato": aggiungo la data.
+    senza = [int(i.split(":")[1]) for i, d in existing.items() if not d.get("pubblicato") and d.get("stato") != "Non più disponibile"]
+    datati = 0
+    for x in details(senza):
+        if pubblicato(x):
+            sb("rpc/patch_annuncio", "POST", {"p_id": f"flatfox:{x['pk']}", "p_patch": {"pubblicato": pubblicato(x)}})
+            datati += 1
 
     # Annunci spariti: controllo quelli ancora "da aprire/contattare" non più tra i punti della mappa.
     gone = 0
@@ -140,7 +153,7 @@ def main():
         return p <= (1400 if d.get("perChi") == "due" else 700)
     nt = sum(1 for r in inserted if in_target(r["d"]))
     log_check("github", len(inserted), nt, gone, ["Flatfox"], [], f"Flatfox: {len(pin)} offerte in zona, {len(inserted)} nuove salvate.")
-    print(f"pins={len(pin)} new_candidates={len(new_pks)} inserted={len(inserted)} in_target={nt} gone={gone}")
+    print(f"pins={len(pin)} new_candidates={len(new_pks)} inserted={len(inserted)} in_target={nt} gone={gone} datati={datati}")
 
 
 if __name__ == "__main__":

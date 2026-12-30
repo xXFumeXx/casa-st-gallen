@@ -87,6 +87,10 @@ main{padding-top:16px}
 @media (min-width:761px){.modesw{margin-left:auto}.tabs{margin-left:8px}}
 .checkline{font-size:12.5px;color:var(--muted);margin:0 0 10px;line-height:1.5}
 .checkline .cdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:7px;vertical-align:1px}
+.pubdate{font-size:13px;color:var(--muted);margin-top:6px}
+.pubdate b{font-weight:600;color:var(--fg)}
+.pubdate.fresh b{color:var(--ok)}
+.pubdate.old b{color:var(--warn)}
 .checkline.old .cdot{background:var(--warn)}
 .ro{color:var(--warn);font-weight:600}
 .f-out{background:var(--surface-2);color:var(--muted)}
@@ -300,6 +304,7 @@ details.d-section[open] summary{margin-bottom:12px}
     <div id="checkline"></div>
     <div class="summary" id="summary"></div>
     <div class="filters" id="filters"></div>
+    <div class="filters stati" id="date-bar" role="group" aria-label="Data di pubblicazione"></div>
     <div class="filters stati" id="stati-bar"></div>
     <div class="panel" id="filter-panel" hidden></div>
     <div id="list" class="list"></div>
@@ -410,15 +415,27 @@ function quartiere(a){
 function qText(a){const x=quartiere(a);if(!x)return "Quartiere non determinabile";if(!x.q)return "Fuori dai quartieri della città";return (x.prob?"Quartiere probabile: ":"Quartiere: ")+x.q.n;}
 function walk(k){return Math.round(k*1.3/4.8*60);}
 function plural(n,s,p){return n+" "+(n===1?s:p);}
-function loadFilt(){try{const f=JSON.parse(localStorage.getItem("csg-filt")||"null");if(f&&typeof f==="object")return Object.assign(defFilt(),f);}catch(e){}return defFilt();}
-function defFilt(){return {fasce:["In target","Poco sopra","Da verificare"],max:1600,tipo:"",stato:"",fonte:"",pref:false,km:0,entro:false,spese:false,arredato:false,nuovi:false,sort:"punteggio",ris:false,quartiere:""};}
+function loadFilt(){try{const f=JSON.parse(localStorage.getItem("csg-filt")||"null");if(f&&typeof f==="object"){if(f.nuovi&&f.giorni==null)f.giorni=2;delete f.nuovi;return Object.assign(defFilt(),f);}}catch(e){}return defFilt();}
+function defFilt(){return {fasce:["In target","Poco sopra","Da verificare"],max:1600,tipo:"",stato:"",fonte:"",pref:false,km:0,entro:false,spese:false,arredato:false,giorni:0,sort:"punteggio",ris:false,quartiere:""};}
 function saveFilt(){try{localStorage.setItem("csg-filt",JSON.stringify(S.filt));}catch(e){}}
 function toast(msg){const t=$("#toast");t.textContent=msg;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,2200);}
 function isActive(a){return a.stato!=="Scartato"&&a.stato!=="Non più disponibile"&&a.fascia!=="Scartato";}
 function priceText(a){const p=priceOf(a);if(p==null)return S.mode==="due"&&a.perChi!=="due"?"Prezzo in due n.d.":"Prezzo n.d.";return chf(p);}
 function priceSub(a){return S.mode==="due"?(a.perChi!=="due"?"/mese in due · 2 stanze in WG":"/mese in due"):"/mese";}
 function pinColor(f){return f==="In target"?"ok":f==="Poco sopra"?"warn":f==="Fuori budget"?"out":"info";}
-function isNew(a){const t=d(a.scoperto);return t!=null && (Date.now()-t) < 2.5*DAY;}
+// Data dell'annuncio: quella di pubblicazione se il sito la indica, altrimenti il giorno in cui l'abbiamo trovato.
+function dataOf(a){return d(a.pubblicato)??d(a.scoperto);}
+function giorniFa(t){if(t==null)return null;const n=new Date();return Math.max(0,Math.round((Date.UTC(n.getFullYear(),n.getMonth(),n.getDate())-t)/DAY));}
+function etaText(g){return g===0?"oggi":g===1?"ieri":g<60?g+" giorni fa":g<730?Math.round(g/30.4)+" mesi fa":Math.floor(g/365)+" anni fa";}
+function dataLine(a){
+  const g=giorniFa(dataOf(a));
+  if(g==null)return '<div class="pubdate">Data di pubblicazione sconosciuta</div>';
+  const cls=g>60?" old":g<=2?" fresh":"";
+  return d(a.pubblicato)!=null?
+    '<div class="pubdate'+cls+'">Pubblicato il <b>'+esc(fmtD(a.pubblicato))+'</b> · '+etaText(g)+'</div>':
+    '<div class="pubdate'+cls+'">Trovato il <b>'+esc(fmtD(a.scoperto))+'</b> · '+etaText(g)+' <span>(data di pubblicazione non indicata)</span></div>';
+}
+function isNew(a){const g=giorniFa(dataOf(a));return g!=null&&g<=2;}
 function tipoLabel(a){const t={stanza:"Stanza",monolocale:"Monolocale",appartamento:"Appartamento per due"}[a.tipo]||"Tipo da chiedere";return t+(num(a.mq)?" · "+num(a.mq)+" m²":"");}
 
 /* ---------- period + score ---------- */
@@ -486,12 +503,12 @@ function filtered(){
     (!f.entro||(d(a.dal)!=null&&d(a.dal)<=FEB1)) &&
     (!f.spese||a.spese==="incluse") &&
     (!f.arredato||a.arredato==="sì"||a.arredato==="parziale") &&
-    (!f.nuovi||isNew(a)) &&
+    (!f.giorni||(dataOf(a)!=null&&giorniFa(dataOf(a))<=f.giorni)) &&
     (priceOf(a)==null||f.max>=1600||priceOf(a)<=f.max) &&
     (!f.tipo||a.tipo===f.tipo) && (!f.stato||(a.stato||"Da aprire")===f.stato) && (!f.quartiere||((quartiere(a)||{}).q||{}).n===f.quartiere) && (!f.fonte||a.fonte===f.fonte));
 }
 function ranked(list){
-  const by=S.filt.sort,P=x=>priceOf(x.a)??1e9,K=x=>km(x.a)??1e9,T=x=>d(x.a.scoperto)??0;
+  const by=S.filt.sort,P=x=>priceOf(x.a)??1e9,K=x=>km(x.a)??1e9,T=x=>dataOf(x.a)??0;
   const cmp={prezzo:(x,y)=>P(x)-P(y),distanza:(x,y)=>K(x)-K(y),recenti:(x,y)=>T(y)-T(x)}[by]||((x,y)=>(y.s.total??-1)-(x.s.total??-1)||P(x)-P(y));
   return list.map(a=>({a,s:score(a)})).sort(cmp);
 }
@@ -558,7 +575,7 @@ function renderList(){
      S.filt.ris?notice("Nessun annuncio di riserva","Apri un annuncio e tocca “Di riserva” per metterlo qui."):notice("Nessun annuncio con questi filtri",out&&!S.filt.fasce.includes("Fuori budget")?"Ci sono "+out+" annunci fuori budget: attiva il filtro “Fuori budget” per vederli.":"Allarga i filtri per vedere altri annunci."));
 }
 function renderFilters(){
-  const f=S.filt, cnt=(f.max<1600?1:0)+(f.tipo?1:0)+(f.fonte?1:0)+(f.quartiere?1:0)+(f.km?1:0)+(f.entro?1:0)+(f.spese?1:0)+(f.arredato?1:0)+(f.nuovi?1:0)+(f.sort!=="punteggio"?1:0);
+  const f=S.filt, cnt=(f.max<1600?1:0)+(f.tipo?1:0)+(f.fonte?1:0)+(f.quartiere?1:0)+(f.km?1:0)+(f.entro?1:0)+(f.spese?1:0)+(f.arredato?1:0)+(f.sort!=="punteggio"?1:0);
   const nPref=S.ann.filter(a=>a.preferito===true&&isActive(a)&&inMode(a)).length;
   const nRis=S.ann.filter(a=>a.stato==="Di riserva"&&isActive(a)&&inMode(a)).length;
   $("#filters").innerHTML=(f.quartiere?'<button type="button" class="chip" id="f-qclear" aria-pressed="true" aria-label="Togli il filtro quartiere">Quartiere: '+esc(f.quartiere)+' ✕</button>':'')+'<button type="button" class="chip" id="f-pref" aria-pressed="'+!!f.pref+'"><span aria-hidden="true">'+(f.pref?"★":"☆")+'</span>Preferiti'+(nPref?" ("+nPref+")":"")+'</button>'+
@@ -568,26 +585,27 @@ function renderFilters(){
   $("#stati-bar").innerHTML=[["","Tutti gli stati"],["Da aprire"],["Contattato"],["Visita fissata"],["Presa"]].map(([v,l])=>{
     const n=v?pool.filter(a=>(a.stato||"Da aprire")===v).length:0, on=(f.stato||"")===v;
     return '<button type="button" class="chip" data-fstato="'+esc(v)+'" aria-pressed="'+on+'">'+(v?'<span class="dot" style="background:'+SCOLOR[v]+'"></span>':"")+esc(l||v)+(v&&n?" ("+n+")":"")+'</button>';}).join("");
+  $("#date-bar").innerHTML=[[0,"Qualsiasi data"],[2,"Ultimi 2 giorni"],[7,"Ultima settimana"],[14,"Ultime 2 settimane"],[30,"Ultimo mese"]].map(([v,l])=>'<button type="button" class="chip" data-giorni="'+v+'" aria-pressed="'+((f.giorni||0)===v)+'">'+l+'</button>').join("");
   const fonti=[...new Set(S.ann.map(a=>a.fonte).filter(Boolean))];
   const p=$("#filter-panel");p.hidden=!S.panel;
   if(!S.panel)return;
   const ck=(id,on,l)=>'<label class="ck"><input type="checkbox" id="'+id+'"'+(on?" checked":"")+'>'+l+'</label>';
   p.innerHTML=
-   '<div class="field"><label for="f-sort">Ordina per</label><select id="f-sort">'+[["punteggio","Punteggio"],["prezzo","Prezzo più basso"],["distanza","Più vicini all\u2019HSG"],["recenti","Più recenti"]].map(([v,l])=>'<option value="'+v+'"'+(f.sort===v?" selected":"")+'>'+l+'</option>').join("")+'</select></div>'+
+   '<div class="field"><label for="f-sort">Ordina per</label><select id="f-sort">'+[["punteggio","Punteggio"],["prezzo","Prezzo più basso"],["distanza","Più vicini all\u2019HSG"],["recenti","Pubblicati di recente"]].map(([v,l])=>'<option value="'+v+'"'+(f.sort===v?" selected":"")+'>'+l+'</option>').join("")+'</select></div>'+
    '<div class="field"><label for="f-km">Distanza max dall\u2019HSG: <b class="num">'+(f.km?String(f.km).replace(".",",")+" km":"nessuna")+'</b></label><input id="f-km" type="range" min="0" max="5" step="0.5" value="'+(f.km||0)+'"></div>'+
    '<div class="field"><label for="f-max">Prezzo massimo: <b class="num">'+(f.max>=1600?"nessuno":"CHF "+f.max)+'</b></label><input id="f-max" type="range" min="300" max="1600" step="10" value="'+f.max+'"></div>'+
    '<div class="field"><label for="f-tipo">Tipo</label><select id="f-tipo"><option value="">Tutti</option>'+[["stanza","Stanza"],["monolocale","Monolocale"],["appartamento","Appartamento per due"]].map(([v,l])=>'<option value="'+v+'"'+(f.tipo===v?" selected":"")+'>'+l+'</option>').join("")+'</select></div>'+
    '<div class="field"><label for="f-stato">Stato</label><select id="f-stato"><option value="">Tutti</option>'+STATI.slice(0,5).map(v=>'<option'+(f.stato===v?" selected":"")+'>'+esc(v)+'</option>').join("")+'</select></div>'+
    '<div class="field"><label for="f-quartiere">Quartiere</label><select id="f-quartiere"><option value="">Tutti</option>'+QUARTIERI.map(q=>'<option value="'+esc(q.n)+'"'+(f.quartiere===q.n?" selected":"")+'>'+esc(q.n)+' · '+fmtKm(q.km)+'</option>').join("")+'</select></div>'+
    '<div class="field"><label for="f-fonte">Fonte</label><select id="f-fonte"><option value="">Tutte</option>'+fonti.map(v=>'<option'+(f.fonte===v?" selected":"")+'>'+esc(v)+'</option>').join("")+'</select></div>'+
-   '<div class="field cks">'+ck("f-entro",f.entro,"Ingresso entro il 1° febbraio")+ck("f-spese",f.spese,"Spese incluse")+ck("f-arredato",f.arredato,"Arredato")+ck("f-nuovi",f.nuovi,"Solo nuovi (ultimi 2 giorni)")+'</div>'+
+   '<div class="field cks">'+ck("f-entro",f.entro,"Ingresso entro il 1° febbraio")+ck("f-spese",f.spese,"Spese incluse")+ck("f-arredato",f.arredato,"Arredato")+'</div>'+
    '<div class="field" style="justify-content:flex-end"><button type="button" class="btn ghost" id="f-reset">Azzera filtri</button></div>';
 }
 function card(a,s){
   const k=km(a), m=mates(a), fl=flags(a).slice(0,3), link=safeUrl(a.link), fa=fasciaOf(a);
   return '<article class="card" data-open="'+esc(a._id)+'">'+
    '<div class="row"><span class="kind">'+esc(tipoLabel(a))+'</span><span class="badges">'+(isNew(a)?'<span class="badge b-new">Nuovo</span>':"")+'<span class="badge f-'+(FCLASS[fa]||"info")+'">'+esc(fa)+'</span>'+starBtn(a)+'</span></div>'+
-   '<div><h3>'+esc(a.indirizzo||a.titolo)+'</h3><div class="where">'+[a.zona&&esc(a.zona),k!=null&&(fmtKm(k)+" dall'HSG · ≈ "+walk(k)+" min a piedi")].filter(Boolean).join(" · ")+'</div><div class="where qline">'+esc(qText(a))+'</div></div>'+
+   '<div><h3>'+esc(a.indirizzo||a.titolo)+'</h3><div class="where">'+[a.zona&&esc(a.zona),k!=null&&(fmtKm(k)+" dall'HSG · ≈ "+walk(k)+" min a piedi")].filter(Boolean).join(" · ")+'</div><div class="where qline">'+esc(qText(a))+'</div>'+dataLine(a)+'</div>'+
    '<div class="price"><b class="num">'+esc(priceText(a))+'</b><small>'+esc(priceSub(a))+'</small>'+(a.spese==="incluse"?'<span class="badge f-ok">spese incluse</span>':a.spese==="escluse"?'<span class="badge f-warn">spese escluse</span>':"")+'</div>'+
    '<dl class="facts">'+
      '<div><dt>Periodo</dt><dd>'+periodText(a)+'</dd></div>'+
@@ -771,7 +789,7 @@ function renderDetail(fresh){
    '<div class="d-head"><button type="button" class="back" data-close>'+icon("i-back").replace("<svg",'<svg width="16" height="16"')+'Indietro</button><span class="badges">'+(isNew(a)?'<span class="badge b-new">Nuovo</span>':"")+'<span class="badge f-'+(FCLASS[fasciaOf(a)]||"info")+'">'+esc(fasciaOf(a))+'</span>'+starBtn(a,true)+'</span></div>'+
    '<div class="kind">'+esc(tipoLabel(a))+'</div><h2 style="font-size:22px;margin-top:2px">'+esc(a.indirizzo||a.titolo)+'</h2>'+
    '<div class="where">'+[a.zona&&esc(a.zona),k!=null&&(fmtKm(k)+" dall’HSG · ≈ "+walk(k)+" min a piedi"+(a.posApprox?" (approssimativa)":""))].filter(Boolean).join(" · ")+'</div>'+
-   '<div class="where qline">'+esc(qText(a))+'</div>'+
+   '<div class="where qline">'+esc(qText(a))+'</div>'+dataLine(a)+
    '<div class="price" style="margin-top:10px"><b class="num">'+esc(priceText(a))+'</b><small>'+esc(priceSub(a))+(a.prezzoNota&&!(S.mode==="due"&&a.perChi!=="due")?" · "+esc(a.prezzoNota):"")+'</small></div>'+
    (S.mode==="due"&&a.perChi!=="due"&&num(a.prezzo)!=null?'<div class="where">Una stanza: '+esc(chf(a.prezzo))+'/mese</div>':"")+
    '<div class="actions" style="margin-top:12px">'+(link?'<a class="btn primary" href="'+esc(link)+'" target="_blank" rel="noopener">'+icon("i-ext")+'Apri annuncio</a>':"")+
@@ -804,7 +822,7 @@ function renderDetail(fresh){
    '</div></div>'+
 
    '<div class="d-section"><h3>'+icon("i-info")+'Info</h3>'+infoPills(a)+
-     '<div class="kv" style="margin-top:10px"><div><span>Fonte</span><b>'+esc(a.fonte||"—")+'</b></div><div><span>Scoperto</span><b>'+esc(fmtD(a.scoperto)||"—")+'</b></div>'+
+     '<div class="kv" style="margin-top:10px"><div><span>Fonte</span><b>'+esc(a.fonte||"—")+'</b></div><div><span>Pubblicato</span><b>'+esc(fmtD(a.pubblicato)||"Non indicato")+'</b></div><div><span>Trovato dall’app</span><b>'+esc(fmtD(a.scoperto)||"—")+'</b></div>'+
      '<div style="grid-column:1/-1"><span>Titolo originale</span><b>'+esc(a.titolo||"—")+'</b></div></div></div>'+
 
    (S.ro?
@@ -869,6 +887,7 @@ document.addEventListener("click",async e=>{
   if(t.dataset.fascia){const f=S.filt.fasce,x=t.dataset.fascia;S.filt.fasce=f.includes(x)?f.filter(y=>y!==x):f.concat(x);saveFilt();renderList();return;}
   if(t.id==="btn-filt"){S.panel=!S.panel;renderFilters();return;}
   if(t.id==="f-reset"){S.filt=defFilt();saveFilt();renderList();syncMarkers();return;}
+  if(t.dataset.giorni!==undefined){S.filt.giorni=+t.dataset.giorni;saveFilt();renderList();syncMarkers();return;}
   if(t.dataset.fstato!==undefined){S.filt.stato=t.dataset.fstato;if(S.filt.stato){S.filt.pref=false;S.filt.ris=false;}saveFilt();renderList();syncMarkers();return;}
   if(t.id==="f-ris"){S.filt.ris=!S.filt.ris;if(S.filt.ris){S.filt.pref=false;S.filt.stato="";}saveFilt();renderList();syncMarkers();return;}
   if(t.id==="f-pref"){S.filt.pref=!S.filt.pref;if(S.filt.pref){S.filt.ris=false;S.filt.stato="";}saveFilt();renderList();syncMarkers();return;}
@@ -907,7 +926,7 @@ document.addEventListener("input",e=>{
 document.addEventListener("change",e=>{
   const t=e.target;
   if(t.id==="f-tipo"||t.id==="f-stato"||t.id==="f-fonte"||t.id==="f-sort"||t.id==="f-quartiere"){S.filt[t.id.slice(2)]=t.value;saveFilt();renderList();syncMarkers();return;}
-  if(["f-entro","f-spese","f-arredato","f-nuovi"].includes(t.id)){S.filt[t.id.slice(2)]=t.checked;saveFilt();renderList();syncMarkers();return;}
+  if(["f-entro","f-spese","f-arredato"].includes(t.id)){S.filt[t.id.slice(2)]=t.checked;saveFilt();renderList();syncMarkers();return;}
   if(t.id==="f-km"){S.filt.km=+t.value;saveFilt();renderList();syncMarkers();return;}
   if((t.id==="d-note"||t.id==="d-motivo")&&S.detail){const k=t.id==="d-note"?"note":"motivo",v=t.value.trim()||null,a=byId(S.detail);if(a&&(a[k]??null)!==v)write(a._id,{[k]:v},t.id==="d-note"?"Nota salvata":"Salvato");}
 });
@@ -994,16 +1013,25 @@ $("#auth-form").addEventListener("submit",async e=>{
 
 /* ---------- data ---------- */
 let channel=null;
+// Supabase restituisce al massimo 1000 righe per richiesta: si legge a pagine finché finiscono.
+async function loadAnnunci(){
+  const P=1000,out=[];
+  for(let o=0;;o+=P){
+    const {data,error}=await sb.from("annunci").select("id,d").order("id").range(o,o+P-1);
+    if(error)throw error;
+    out.push(...data);
+    if(data.length<P)return out;
+  }
+}
 async function loadAll(){
   const [a,imp,ctl]=await Promise.all([
-    sb.from("annunci").select("id,d").limit(5000),
+    loadAnnunci(),
     sb.from("impostazioni").select("d").eq("id","punteggio").maybeSingle(),
-    sb.from("controlli").select("d").eq("id","ultimo").maybeSingle()
+    sb.from("controlli").select("d,creato").neq("id","ultimo").order("creato",{ascending:false}).limit(1).maybeSingle()
   ]);
-  if(a.error)throw a.error;
-  S.ann=a.data.map(r=>Object.assign({},r.d,{_id:r.id}));
+  S.ann=a.map(r=>Object.assign({},r.d,{_id:r.id}));
   S.settings=imp.data&&imp.data.d?imp.data.d:DEF;wDraft=null;
-  S.check=ctl.data?ctl.data.d:null;
+  S.check=ctl.data?Object.assign({},ctl.data.d,{quando:ctl.data.creato}):null;  // ora del database, più affidabile
   S.loaded=true;S.slow=false;S.err=null;
   renderTabs();render();syncMarkers();
 }
