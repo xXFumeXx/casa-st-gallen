@@ -2,7 +2,7 @@
 const test=require("node:test"),assert=require("node:assert"),fs=require("node:fs"),path=require("node:path");
 const src=fs.readFileSync(path.join(__dirname,"..","index.html"),"utf8").replace(/\r/g,"");
 function prendi(nome){
-  const m=src.match(new RegExp("^(?:async )?function "+nome+"\\(.*(?:\\}$|\\n[\\s\\S]*?^\\}$)","m"));
+  const m=src.match(new RegExp("^(?:async )?function "+nome+"\\(.*?(?:\\}$|\\n[\\s\\S]*?^\\}$)","m"));
   assert.ok(m,"funzione non trovata: "+nome);return m[0];
 }
 const nomi=["esc","num","d","fmtD","loadFilt","defFilt","dataOf","giorniFa","etaText","dataLine","isNew","filtered","ranked","loadAnnunci"];
